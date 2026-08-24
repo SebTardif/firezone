@@ -90,14 +90,16 @@ impl AllowRules {
 
     fn add_filter(&mut self, filter: &Filter) {
         match filter {
-            Filter::Udp(range) => {
+            Filter::Udp(range) if range.port_range_start <= range.port_range_end => {
                 self.udp
                     .insert(range.port_range_start..=range.port_range_end);
             }
-            Filter::Tcp(range) => {
+            Filter::Tcp(range) if range.port_range_start <= range.port_range_end => {
                 self.tcp
                     .insert(range.port_range_start..=range.port_range_end);
             }
+            Filter::Udp(_) => {}
+            Filter::Tcp(_) => {}
             Filter::Icmp => {
                 self.icmp = true;
             }
@@ -107,9 +109,10 @@ impl AllowRules {
 
 #[cfg(test)]
 mod tests {
-    use ip_packet::{Icmpv4Type, Icmpv6Type, icmpv4, icmpv6};
+    use ip_packet::{Icmpv4Type, Icmpv6Type, Protocol, icmpv4, icmpv6};
 
     use super::*;
+    use crate::messages::{Filter, PortRange};
 
     #[test]
     fn allows_icmpv4_destination_unreachable() {
@@ -158,5 +161,17 @@ mod tests {
         )));
 
         assert!(result.is_err())
+    }
+
+    #[test]
+    fn inverted_port_range_does_not_panic() {
+        let filter = FilterEngine::new(&[Filter::Tcp(PortRange {
+            port_range_start: 100,
+            port_range_end: 50,
+        })]);
+
+        assert!(filter.apply(Ok(Protocol::Tcp(80))).is_err());
+        assert!(filter.apply(Ok(Protocol::Tcp(50))).is_err());
+        assert!(filter.apply(Ok(Protocol::Tcp(100))).is_err());
     }
 }
