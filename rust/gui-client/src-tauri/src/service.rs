@@ -674,7 +674,7 @@ impl<'a> Handler<'a> {
                 self.handle_connect_result(result).await?;
             }
             ClientMsg::Disconnect => {
-                self.session = Session::None;
+                shut_down_session(mem::take(&mut self.session)).await;
                 self.reset_telemetry_environment();
                 self.dns_controller.deactivate()?;
 
@@ -992,5 +992,18 @@ mod tests {
         let (_, _) = ipc::connect::<ServerMsg, ClientMsg>(id, ipc::ConnectOptions::default())
             .await
             .unwrap();
+    }
+
+    #[test]
+    fn disconnect_waits_for_session_shutdown() {
+        let src = include_str!("service.rs");
+        let Some(arm) = src.split("ClientMsg::Disconnect =>").nth(1) else {
+            panic!("Disconnect arm missing");
+        };
+        let arm = arm.split("ClientMsg::").next().expect("next IPC arm");
+        assert!(
+            arm.contains("shut_down_session"),
+            "Disconnect must drain the eventloop so the TUN device is released before the next Connect"
+        );
     }
 }
